@@ -174,8 +174,8 @@ Está guardada como constantes en la **flash** del micro, así que un SEU en la 
 
 ```mermaid
 flowchart TD
-    A["ciclo++"] --> B["Chip #0: Start CH4 (0x84)<br/>esperar INT ≤ 1000 ms"]
-    B --> C["Chip #1: Start multiple (0x80)<br/>esperar INT ≤ 1000 ms"]
+    A["ciclo++"] --> B["Chip #0: Start CH4 (0x84)<br/>esperar INT + 0x000 ≤ 668 ms"]
+    B --> C["Chip #1: Start multiple (0x80)<br/>esperar INT + 0x000 ≤ 2012 ms"]
     C --> D{"¿DUT terminó?"}
     D -- Sí --> E["LTC_Scrub: volcado → comparación<br/>→ reescritura → verificación"]
     D -- No --> F["LTC_Scrub: solo volcado y comparación<br/>(RW = -1)"]
@@ -184,7 +184,7 @@ flowchart TD
     G --> H["HAL_Delay(500)"] --> A
 ```
 
-- `LTC_Wait_Done()` consulta el pin INT cada 1 ms, con un timeout de 1000 ms seguro ante el desborde de `HAL_GetTick()`.
+- `LTC_Wait_Done(chip, timeout)` consulta el pin INT cada 1 ms. Cuando INT está en alto, lee `0x000` y solo da la conversión por terminada si **Start = 0 y Done = 1**; si no, sigue esperando. El timeout se calcula con el peor caso de la hoja de datos (167,2 ms por RTD, tabla 68) más 500 ms de margen: **668 ms** para el chip #0 (1 canal) y **2012 ms** para el chip #1 (9 canales). Es seguro ante el desborde de `HAL_GetTick()`.
 - Los resultados se leen en `0x010 + 4·(ch−1)`. `ProcessTemperature()` separa el **byte de fallo** (bits 31–24) y convierte los **24 bits con signo** a °C dividiendo entre 1024.
 - La lectura se descarta (−999) si el bit de válido (bit 24) es 0 o si `(fallo & 0xCE) != 0`.
 - Si un chip no termina a tiempo, sus canales se reportan con **−999** y fallo **`0xFF`**, para no enviar la lectura del ciclo anterior como si fuera nueva.
@@ -236,11 +236,11 @@ SEU|CYC:42|CH1:0|CH2:0|CH3:0|CH4:0|CH5:1|…|CH20:0|MASK:1|RWFAIL:0
 Detectadas al revisar el código y la hoja de datos. **Este documento no cambia la lógica del firmware.**
 
 **Críticas (revisar antes de la prueba real)**
-- [ ] **El timeout del DUT es más corto que la conversión.** Cada RTD tarda hasta 167,2 ms (hoja de datos, tabla 68); 9 canales ≈ 1505 ms, y `CONV_TIMEOUT_MS` es 1000 ms. El DUT daría timeout en todos los ciclos.
+- [x] **El timeout del DUT es más corto que la conversión.** Cada RTD tarda hasta 167,2 ms (hoja de datos, tabla 68); 9 canales ≈ 1505 ms, y `CONV_TIMEOUT_MS` era 1000 ms. *Corregido:* timeout por chip, `CONV_TIMEOUT_REF_MS` = 668 ms y `CONV_TIMEOUT_DUT_MS` = 2012 ms.
 - [ ] **Volcado con la RAM bloqueada.** Si hay timeout, `LTC_Scrub` igual lee los registros, pero durante una conversión solo se puede leer `0x000`. Eso produciría falsos SEU.
 
 **Importantes**
-- [ ] `LTC_Wait_Done()` solo mira el pin INT; conviene confirmar también Start = 0 y Done = 1 en `0x000`.
+- [x] `LTC_Wait_Done()` solo miraba el pin INT. *Corregido:* ahora exige INT en alto **y** Start = 0, Done = 1 en `0x000`.
 - [ ] No se distingue un SEU de una pérdida de comunicación (DUT colgado → todos los registros cuentan como SEU).
 - [ ] Los fallos leves (bits 27, 26, 25) se descartan como −999, aunque la hoja de datos dice que la temperatura sigue siendo utilizable.
 - [ ] `vit[]`, `sanity_ok[]` y `status_reg[]` no se envían por UART; solo se ven con el depurador.

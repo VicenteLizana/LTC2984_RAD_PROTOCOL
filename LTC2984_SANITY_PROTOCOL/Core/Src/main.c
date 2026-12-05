@@ -56,7 +56,19 @@
 /* 0x0F4=0x00, 0x0F5=0x0A, 0x0F6=0xAA, 0x0F7=0xA8 -> CH4,6,...,20        */
 #define MASK_MULTI   0x000AAAA8UL
 
-#define CONV_TIMEOUT_MS  1000U
+/* Tiempos de conversión (hoja de datos, tabla 68: hasta 167,2 ms por RTD) */
+#define CONV_TIME_PER_RTD_MS  168U
+#define CONV_MARGIN_MS        500U   /* Margen sobre el peor caso            */
+#define N_CH_REF              1U     /* Chip #0: conversión simple de CH4    */
+#define N_CH_DUT              9U     /* Chip #1: CH4, CH6, ..., CH20         */
+#define CONV_TIMEOUT_REF_MS   (N_CH_REF * CONV_TIME_PER_RTD_MS + CONV_MARGIN_MS) /*  668 ms */
+#define CONV_TIMEOUT_DUT_MS   (N_CH_DUT * CONV_TIME_PER_RTD_MS + CONV_MARGIN_MS) /* 2012 ms */
+
+/* Registro 0x000: bit 7 = Start, bit 6 = Done, bits 4:0 = canal */
+#define LTC_ADDR_STATUS       0x000
+#define LTC_STATUS_START      0x80
+#define LTC_STATUS_DONE       0x40
+
 #define TEMP_INVALID     (-999.0f)
 #define FAULT_TIMEOUT    0xFF       /* Marca de "no hubo conversión"      */
 /* USER CODE END PD */
@@ -106,7 +118,7 @@ uint8_t LTC_Read_Byte(uint8_t chip, uint16_t addr);
 void ProcessTemperature(uint8_t chip, uint32_t raw_data, uint8_t channel);
 void LTC_Write_Golden(uint8_t chip);
 int  LTC_Scrub(uint8_t chip, uint8_t do_rewrite);
-uint8_t LTC_Wait_Done(uint8_t chip);
+uint8_t LTC_Wait_Done(uint8_t chip, uint32_t timeout_ms);
 void SendDataUART_T(void);
 void SendDataUART_S(void);
 void SendDataUART_E(void);
@@ -198,7 +210,7 @@ int main(void)
       // 1. LECTURA DEL CHIP 0 (REFERENCIA, SOLO CANAL 4)
       // ==========================================
       LTC_Write_Byte(CHIP_REF, 0x000, 0x80 | 4);   // Conversión directa CH4
-      uint8_t chip0_done = LTC_Wait_Done(CHIP_REF);
+      uint8_t chip0_done = LTC_Wait_Done(CHIP_REF, CONV_TIMEOUT_REF_MS);
 
       status_reg[0] = LTC_Read_Byte(CHIP_REF, 0x000);
       vit[0] = chip0_done ? 1 : -1;
@@ -215,7 +227,7 @@ int main(void)
       // 2. LECTURA DEL CHIP 1 (DUT, CANALES PARES POR MÁSCARA)
       // ==========================================
       LTC_Write_Byte(CHIP_DUT, 0x000, 0x80);        // Conversión múltiple
-      uint8_t chip1_done = LTC_Wait_Done(CHIP_DUT);
+      uint8_t chip1_done = LTC_Wait_Done(CHIP_DUT, CONV_TIMEOUT_DUT_MS);
 
       status_reg[1] = LTC_Read_Byte(CHIP_DUT, 0x000);
       vit[1] = chip1_done ? 1 : -1;
@@ -475,14 +487,26 @@ uint32_t LTC_Read_Reg(uint8_t chip, uint16_t address) {
            ((uint32_t)rx_data[6]);
 }
 
-/* Espera a que INT suba (fin de conversión). Seguro ante desborde de HAL_GetTick */
-uint8_t LTC_Wait_Done(uint8_t chip) {
+/* Espera el fin de conversión. Se considera terminada solo si se cumplen
+   las dos condiciones:
+     1) el pin INT está en alto, y
+     2) el registro 0x000 indica Start = 0 y Done = 1.
+   Si INT sube pero 0x000 no lo confirma (ruido en INT, SPI corrupto), se sigue
+   esperando hasta el timeout. Durante una conversión el LTC2984 permite leer
+   0x000, así que la lectura de confirmación es segura.
+   Seguro ante desborde de HAL_GetTick. Retorna 1 = terminada, 0 = timeout. */
+uint8_t LTC_Wait_Done(uint8_t chip, uint32_t timeout_ms) {
     uint32_t t0 = HAL_GetTick();
-    while ((HAL_GetTick() - t0) < CONV_TIMEOUT_MS) {
+    while ((HAL_GetTick() - t0) < timeout_ms) {
         GPIO_PinState s = (chip == 0)
             ? HAL_GPIO_ReadPin(LTC_INT_GPIO_Port,  LTC_INT_Pin)
             : HAL_GPIO_ReadPin(LTC2_INT_GPIO_Port, LTC2_INT_Pin);
-        if (s == GPIO_PIN_SET) return 1;
+        if (s == GPIO_PIN_SET) {
+            uint8_t st = LTC_Read_Byte(chip, LTC_ADDR_STATUS);
+            if ((st & (LTC_STATUS_START | LTC_STATUS_DONE)) == LTC_STATUS_DONE) {
+                return 1;
+            }
+        }
         HAL_Delay(1);
     }
     return 0;
