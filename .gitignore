@@ -15,3 +15,6 @@ Release/
 *.log
 st-link_gdbserver_log.txt
 .metadata/
+
+# Proyectos del workspace que no pertenecen a este repositorio
+PT-1000_TEST/
