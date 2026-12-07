@@ -224,16 +224,39 @@ SEU|CYC:42|CH1:0|CH2:0|CH3:0|CH4:0|CH5:1|…|CH20:0|MASK:1|RWFAIL:0
 
 ## 4. Compilar, flashear y monitorear
 
-1. Clonar el repositorio y, en **STM32CubeIDE**: *File → Import → General → Existing Projects into Workspace* → seleccionar la carpeta `LTC2984_SANITY_PROTOCOL/`.
-2. Compilar en la configuración **Debug** (ya incluye `-u _printf_float`; sin eso las temperaturas salen vacías).
-3. Conectar la NUCLEO por USB y flashear por **ST-LINK** (*Run* o la configuración `LTC2984_SANITY_PROTOCOL Debug`).
-4. Abrir el puerto COM virtual del ST-LINK a **115200 8N1** con cualquier terminal o logger (PuTTY, TeraTerm, script de Python…).
+### Preparar el workspace
+
+La forma recomendada es que la carpeta del **workspace de STM32CubeIDE sea la raíz del repositorio**. Así el proyecto se edita directamente sobre los archivos que maneja git.
+
+1. Clonar el repositorio como carpeta del workspace (o, si el workspace ya existe, hacer `git init`, agregar `origin` y traer `main`).
+2. En **STM32CubeIDE**: *File → Import → General → Existing Projects into Workspace* → seleccionar la carpeta `LTC2984_SANITY_PROTOCOL/`, con **"Copy projects into workspace" desmarcado**.
+3. `.metadata/` (configuración local del IDE) y `Debug/` / `Release/` ya están en el `.gitignore`.
+
+También se puede importar y compilar sin abrir la ventana del IDE (con el IDE cerrado, porque bloquea el workspace):
+
+```bash
+/opt/st/stm32cubeide_2.3.0/headless-build.sh -data <workspace> -import <workspace>/LTC2984_SANITY_PROTOCOL -build LTC2984_SANITY_PROTOCOL/Debug
+```
+
+### Compilar y flashear
+
+1. Compilar en la configuración **Debug** (ya incluye `-u _printf_float`; sin eso las temperaturas salen vacías).
+2. Conectar la NUCLEO por USB y flashear por **ST-LINK** (*Run* o la configuración `LTC2984_SANITY_PROTOCOL Debug`).
+3. Abrir el puerto COM virtual del ST-LINK a **115200 8N1** con cualquier terminal o logger (PuTTY, TeraTerm, script de Python…).
+
+Verificado con **STM32CubeIDE 2.3.0** (GNU Tools for STM32 14.3) en Ubuntu 26.04: la configuración Debug compila con **0 errores y 0 advertencias** y ocupa unos 34 KB de flash y 3 KB de RAM.
+
+> Al compilar, STM32CubeIDE cambia el campo `env-hash` de `LTC2984_SANITY_PROTOCOL/.settings/language.settings.xml`. Depende del equipo, no del código: no hace falta subirlo. Se descarta con `git checkout -- LTC2984_SANITY_PROTOCOL/.settings/language.settings.xml`.
+
+### Subir cambios a GitHub
+
+El remoto usa HTTPS, así que `git push` pide usuario y un **token personal** de GitHub (no la contraseña de la cuenta), con permiso *Contents: Read and write* sobre este repositorio. En la terminal se pega con **Ctrl+Shift+V**.
 
 ---
 
 ## 5. Observaciones y pendientes
 
-Detectadas al revisar el código y la hoja de datos. **Este documento no cambia la lógica del firmware.**
+Detectadas al revisar el código y la hoja de datos. Las marcadas con [x] ya están corregidas en el firmware; el resto sigue pendiente.
 
 **Críticas (revisar antes de la prueba real)**
 - [x] **El timeout del DUT es más corto que la conversión.** Cada RTD tarda hasta 167,2 ms (hoja de datos, tabla 68); 9 canales ≈ 1505 ms, y `CONV_TIMEOUT_MS` era 1000 ms. *Corregido:* timeout por chip, `CONV_TIMEOUT_REF_MS` = 668 ms y `CONV_TIMEOUT_DUT_MS` = 2012 ms.
@@ -255,3 +278,13 @@ Detectadas al revisar el código y la hoja de datos. **Este documento no cambia 
 - [ ] Varias esperas con `HAL_Delay` bloqueante (500 ms entre pasos del arranque y 500 ms al final de cada ciclo).
 - [ ] CH1 y los canales impares también se configuran como PT1000. No se convierten, pero según la hoja de datos un RTD debe estar entre CH2 y CH20.
 - [ ] El archivo `LTC2984_SANITY_PROTOCOL Debug.launch` guarda una ruta de log de otro equipo (`/home/cactus-unab/…`); STM32CubeIDE la regenera al depurar.
+
+---
+
+## 6. Historial de cambios
+
+| Fecha | Cambio |
+|---|---|
+| 2026-12-05 | Proyecto montado en un workspace de STM32CubeIDE 2.3.0 (Ubuntu) con el workspace como raíz del repositorio; compilación Debug verificada sin errores ni advertencias. |
+| 2026-12-05 | Timeout de conversión por chip (668 ms para el chip #0, 2012 ms para el chip #1) en lugar de 1000 ms fijos. |
+| 2026-12-05 | `LTC_Wait_Done()` confirma el fin de conversión con el pin INT **y** con Start = 0, Done = 1 en `0x000`. |
