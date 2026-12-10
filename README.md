@@ -280,10 +280,6 @@ Además de mostrar los contadores del firmware, el monitor saca sus propias conc
 
 Con **Grabar** se guardan tres archivos con la hora del PC: `*_raw.log` (las líneas crudas, que luego se pueden reproducir con **Abrir…**), `*_temperaturas.csv` y `*_eventos.csv`. Por defecto van en `~/LTC2984_registros`.
 
-### Subir cambios a GitHub
-
-El remoto usa HTTPS, así que `git push` pide usuario y un **token personal** de GitHub (no la contraseña de la cuenta), con permiso *Contents: Read and write* sobre este repositorio. En la terminal se pega con **Ctrl+Shift+V**.
-
 ---
 
 ## 5. Observaciones y pendientes
