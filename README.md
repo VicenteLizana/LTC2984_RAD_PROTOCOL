@@ -25,10 +25,13 @@ En cada ciclo se compara la memoria de configuración del DUT con una copia maes
 │   ├── LTC2984_SANITY_PROTOCOL.ioc   Configuración CubeMX
 │   ├── STM32L476RGTX_FLASH.ld        Script del enlazador
 │   └── LTC2984_SANITY_PROTOCOL Debug.launch
-└── docs/
-    ├── PINOUT.md                     Conexiones detalladas y diagrama
-    ├── 2984fb.pdf                    Hoja de datos del LTC2984 (Rev. C)
-    └── Humidity and temperature measurement.docx
+├── docs/
+│   ├── PINOUT.md                     Conexiones detalladas y diagrama
+│   ├── 2984fb.pdf                    Hoja de datos del LTC2984 (Rev. C)
+│   └── Humidity and temperature measurement.docx
+└── tools/
+    ├── ltc2984_monitor.py            Monitor gráfico de la prueba (Python + Tkinter)
+    └── requirements.txt              Dependencias del monitor
 ```
 
 ---
@@ -242,11 +245,40 @@ También se puede importar y compilar sin abrir la ventana del IDE (con el IDE c
 
 1. Compilar en la configuración **Debug** (ya incluye `-u _printf_float`; sin eso las temperaturas salen vacías).
 2. Conectar la NUCLEO por USB y flashear por **ST-LINK** (*Run* o la configuración `LTC2984_SANITY_PROTOCOL Debug`).
-3. Abrir el puerto COM virtual del ST-LINK a **115200 8N1** con cualquier terminal o logger (PuTTY, TeraTerm, script de Python…).
+3. Abrir el puerto COM virtual del ST-LINK a **115200 8N1** con el [monitor gráfico](#monitor-gráfico-python) o con cualquier terminal o logger (PuTTY, TeraTerm…). Solo un programa a la vez puede leer el puerto: si hay dos, se reparten los bytes.
 
 Verificado con **STM32CubeIDE 2.3.0** (GNU Tools for STM32 14.3) en Ubuntu 26.04: la configuración Debug compila con **0 errores y 0 advertencias** y ocupa unos 34 KB de flash y 3 KB de RAM.
 
 > Al compilar, STM32CubeIDE cambia el campo `env-hash` de `LTC2984_SANITY_PROTOCOL/.settings/language.settings.xml`. Depende del equipo, no del código: no hace falta subirlo. Se descarta con `git checkout -- LTC2984_SANITY_PROTOCOL/.settings/language.settings.xml`.
+
+### Monitor gráfico (Python)
+
+[`tools/ltc2984_monitor.py`](tools/ltc2984_monitor.py) lee las tramas `TEMP`, `SAN` y `SEU` y muestra el estado de la prueba en una ventana (Tkinter + matplotlib).
+
+```bash
+pip install -r tools/requirements.txt      # pyserial y matplotlib (Tkinter viene con Python; en Ubuntu: sudo apt install python3-tk)
+python3 tools/ltc2984_monitor.py           # elegir el puerto en la ventana (detecta el ST-LINK)
+python3 tools/ltc2984_monitor.py --port /dev/ttyACM0 --record ~/LTC2984_registros
+python3 tools/ltc2984_monitor.py --sim     # sin placa: datos simulados con SEU, timeouts y reinicios
+python3 tools/ltc2984_monitor.py --replay ~/LTC2984_registros/ltc2984_..._raw.log
+python3 tools/ltc2984_monitor.py --selftest
+```
+
+| Pestaña | Contenido |
+|---|---|
+| **Panel** | Temperatura de la referencia y de los 9 canales del DUT, con Δ respecto de la referencia, minigráfico y byte de fallo decodificado (cursor encima). Mapa de los 21 registros vigilados (valor leído antes de reescribir, estado, SEU acumulados) y detalle del registro elegido: bits invertidos y campos decodificados (tipo de sensor, Rsense, hilos, corriente, curva / canales de la máscara) frente a la copia maestra. |
+| **Gráficos** | Temperatura (REF, promedio y rango mín–máx del DUT, un canal destacado) y SEU acumulados por ciclo, con valores al pasar el cursor. |
+| **Eventos** | SEU (registro, valor, bits), timeouts de cada chip, reescrituras fallidas, reinicios del micro, ciclos perdidos, tramas corruptas y falta de datos. Filtro por severidad y exportación a CSV. Doble clic en un SEU abre su registro. |
+| **Consola** | Líneas crudas tal como llegan por la UART. |
+
+Además de mostrar los contadores del firmware, el monitor saca sus propias conclusiones:
+
+- **SEU nuevo o persistente.** Un registro alterado es un SEU nuevo, salvo que en el ciclo anterior ya tuviera el mismo valor y la reescritura se haya omitido o haya fallado (`RW` ≠ 1). Así, la cuenta de *SEU detectados* no repite el mismo evento, a diferencia del contador del firmware, que cuenta *ciclos con el registro alterado*.
+- **¿Pérdida de SPI?** Si 15 o más de los 21 registros difieren a la vez, o todos valen `0x00000000` / `0xFFFFFFFF`, se marca como probable falla de comunicación y no se cuenta como SEU.
+- **Timeouts.** Se deducen de las tramas: `−999` con fallo `0xFF` en `C0_CH4` (referencia) o en todos los canales del DUT.
+- **Reinicio del micro** (el ciclo retrocede), **ciclos perdidos** (saltos en `CYC`), **FLG inconsistente** con los registros enviados y **sin datos** durante 15 s (el firmware no tiene watchdog).
+
+Con **Grabar** se guardan tres archivos con la hora del PC: `*_raw.log` (las líneas crudas, que luego se pueden reproducir con **Abrir…**), `*_temperaturas.csv` y `*_eventos.csv`. Por defecto van en `~/LTC2984_registros`.
 
 ### Subir cambios a GitHub
 
@@ -288,3 +320,4 @@ Detectadas al revisar el código y la hoja de datos. Las marcadas con [x] ya est
 | 2026-12-05 | Proyecto montado en un workspace de STM32CubeIDE 2.3.0 (Ubuntu) con el workspace como raíz del repositorio; compilación Debug verificada sin errores ni advertencias. |
 | 2026-12-05 | Timeout de conversión por chip (668 ms para el chip #0, 2012 ms para el chip #1) en lugar de 1000 ms fijos. |
 | 2026-12-05 | `LTC_Wait_Done()` confirma el fin de conversión con el pin INT **y** con Start = 0, Done = 1 en `0x000`. |
+| 2026-12-10 | Monitor gráfico en Python (`tools/ltc2984_monitor.py`): temperaturas, mapa de registros del DUT, eventos, gráficos, grabación, reproducción y simulador. |

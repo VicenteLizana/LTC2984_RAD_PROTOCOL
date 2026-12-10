@@ -11,6 +11,10 @@ Release/
 *.bin
 *.hex
 
+# Python
+__pycache__/
+*.pyc
+
 # Logs y archivos locales del IDE
 *.log
 st-link_gdbserver_log.txt
